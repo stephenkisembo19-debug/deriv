@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deriv Analyzer - Flask Edition</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: #2c3e50;
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .content {
+            padding: 40px;
+        }
+        
+        .status-bar {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .signal-container {
+            background: #f8f9fa;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            text-align: center;
+            border-left: 5px solid #3498db;
+            transition: all 0.3s ease;
+        }
+        
+        .signal-container.buy {
+            border-left-color: #27ae60;
+            background: #d5f4e6;
+        }
+        
+        .signal-container.sell {
+            border-left-color: #e74c3c;
+            background: #fadbd8;
+        }
+        
+        .signal {
+            font-size: 3em;
+            font-weight: bold;
+            margin: 20px 0;
+        }
+        
+        .confidence {
+            font-size: 1.3em;
+            margin: 10px 0;
+        }
+        
+        .confidence.high { color: #27ae60; }
+        .confidence.medium { color: #f39c12; }
+        .confidence.low { color: #e74c3c; }
+        
+        .details {
+            font-size: 1.1em;
+            line-height: 1.6;
+            margin: 20px 0;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+        
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        button:hover {
+            background: #2980b9;
+        }
+        
+        button:disabled {
+            background: #bdc3c7;
+            cursor: not-allowed;
+        }
+        
+        .history {
+            margin-top: 40px;
+        }
+        
+        .history h2 {
+            margin-bottom: 20px;
+            color: #2c3e50;
+        }
+        
+        .history-item {
+            background: white;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 6px;
+            border-left: 4px solid #3498db;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .history-item.buy { border-left-color: #27ae60; }
+        .history-item.sell { border-left-color: #e74c3c; }
+        
+        .loading {
+            color: #7f8c8d;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .error {
+            color: #e74c3c;
+            text-align: center;
+            padding: 20px;
+            background: #fadbd8;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚀 Deriv Market Analyzer</h1>
+            <p>Flask Edition - Advanced Trading Signals with Confidence Scoring</p>
+        </div>
+        
+        <div class="content">
+            <!-- Status Bar -->
+            <div class="status-bar">
+                <div id="status">Status: Initializing...</div>
+                <div id="lastUpdate">Last update: -</div>
+            </div>
+            
+            <!-- Signal Display -->
+            <div class="signal-container" id="signalContainer">
+                <h2>Current Market Signal</h2>
+                <div class="loading" id="loadingSignal">Analyzing market data...</div>
+                <div id="signalContent" style="display: none;">
+                    <div class="signal" id="signalText">-</div>
+                    <div class="confidence" id="confidenceText">-</div>
+                    <div class="details" id="signalDetails"></div>
+                </div>
+                <div class="error" id="errorSignal" style="display: none;"></div>
+            </div>
+            
+            <!-- Controls -->
+            <div class="controls">
+                <button onclick="getSignal()" id="btnGetSignal">📊 Get Signal</button>
+                <button onclick="startAutoUpdate()" id="btnAutoStart">🔄 Auto-Update (10s)</button>
+                <button onclick="stopAutoUpdate()" id="btnAutoStop">⏹ Stop Auto-Update</button>
+                <button onclick="getAnalysis()" id="btnAnalysis">📈 Advanced Analysis</button>
+                <button onclick="clearHistory()" id="btnClear">🗑 Clear History</button>
+            </div>
+            
+            <!-- Signal History -->
+            <div class="history">
+                <h2>Signal History</h2>
+                <div id="historyList">
+                    <div class="loading">No signals yet...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let autoUpdateInterval = null;
+        
+        // Check system status
+        async function checkStatus() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+                
+                document.getElementById('status').textContent = 
+                    Status: ${data.status} | Signals: ${data.signals_generated};
+                
+                if (data.status === 'ready') {
+                    document.getElementById('btnGetSignal').disabled = false;
+                    document.getElementById('btnAutoStart').disabled = false;
+                    document.getElementById('btnAnalysis').disabled = false;
+                }
+                
+                return data.status === 'ready';
+            } catch (error) {
+                console.error('Status check error:', error);
+                return false;
+            }
+        }
+        
+        // Get current signal
+        async function getSignal() {
+            showLoading();
+            
+            try {
+                const response = await fetch('/api/signal');
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                    return;
+                }
+                
+                displaySignal(data);
+                updateHistory();
+                
+            } catch (error) {
+                showError('Network error: ' + error.message);
+            }
+        }
+        
+        // Display signal
+        function displaySignal(signal) {
+            const container = document.getElementById('signalContainer');
+            const signalText = document.getElementById('signalText');
+            const confidenceText = document.getElementById('confidenceText');
+            const details = document.getElementById('signalDetails');
+            
+            // Update classes
+            container.className = 'signal-container ' + signal.signal.toLowerCase();
+            
+            // Update content
+            signalText.textContent = signal.signal;
+            signalText.style.color = signal.signal === 'BUY' ? '#27ae60' : '#e74c3c';
+            
+            confidenceText.textContent = Confidence: ${signal.confidence} (${signal.category});
+            confidenceText.className = 'confidence ' + signal.category.toLowerCase();
+            
+            details.innerHTML = `
+                <strong>Probability Analysis:</strong><br>
+                📈 UP: ${(signal.probability_up * 100).toFixed(1)}% | 
+                📉 DOWN: ${(signal.probability_down * 100).toFixed(1)}%<br>
+                <strong>Current Price:</strong> ${signal.current_price}<br>
+                <strong>Time:</strong> ${new Date(signal.timestamp).toLocaleTimeString()}
+            `;
+            
+            // Show signal content
+            document.getElementById('loadingSignal').style.display = 'none';
+            document.getElementById('errorSignal').style.display = 'none';
+            document.getElementById('signalContent').style.display = 'block';
+            
+            // Update last update time
+            document.getElementById('lastUpdate').textContent = 
+                'Last update: ' + new Date().toLocaleTimeString();
+        }
+        
+        // Advanced analysis
+        async function getAnalysis() {
+            showLoading();
+            
+            try {
+                const response = await fetch('/api/analysis');
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                    return;
+                }
+                
+                displaySignal(data.current_signal);
+                // Could display additional analysis data here
+                
+            } catch (error) {
+                showError('Analysis error: ' + error.message);
+            }
+        }
+        
+        // Update history
+        async function updateHistory() {
+            try {
+                const response = await fetch('/api/history');
+                const data = await response.json();
+                
+                const historyList = document.getElementById('historyList');
+                
+                if (data.signals.length === 0) {
+                    historyList.innerHTML = '<div class="loading">No signals yet...</div>';
+                    return;
+                }
+                
+                historyList.innerHTML = data.signals.reverse().map(signal => `
+                    <div class="history-item ${signal.signal.toLowerCase()}">
+                        <div>
+                            <strong>${signal.signal}</strong> - 
+                            Confidence: ${signal.confidence} (${signal.category}) - 
+                            ${new Date(signal.timestamp).toLocaleTimeString()}
+                        </div>
+                        <div>
+                            UP: ${(signal.probability_up * 100).toFixed(1)}% |
+                            DOWN: ${(signal.probability_down * 100).toFixed(1)}%
+                        </div>
+                    </div>
+                `).join('');
+                
+            } catch (error) {
+                console.error('History update error:', error);
+            }
+        }
+        
+        // Auto-update functions
+        function startAutoUpdate() {
+            if (autoUpdateInterval) clearInterval(autoUpdateInterval);
+            autoUpdateInterval = setInterval(getSignal, 10000);
+            document.getElementById('btnAutoStart').disabled = true;
+            document.getElementById('btnAutoStop').disabled = false;
+            getSignal(); // Get immediate signal
+        }
+        
+        function stopAutoUpdate() {
+            if (autoUpdateInterval) clearInterval(autoUpdateInterval);
+            autoUpdateInterval = null;
+            document.getElementById('btnAutoStart').disabled = false;
+            document.getElementById('btnAutoStop').disabled = true;
+        }
+        
+        // Clear history
+        async function clearHistory() {
+            try {
+                await fetch('/api/control', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command: 'clear_history' })
+                });
+                updateHistory();
+            } catch (error) {
+                console.error('Clear history error:', error);
+            }
+        }
+        
+        // UI helpers
+        function showLoading() {
+            document.getElementById('loadingSignal').style.display = 'block';
+            document.getElementById('errorSignal').style.display = 'none';
+            document.getElementById('signalContent').style.display = 'none';
+        }
+        
+        function showError(message) {
+            document.getElementById('loadingSignal').style.display = 'none';
+            document.getElementById('signalContent').style.display = 'none';
+            document.getElementById('errorSignal').style.display = 'block';
+            document.getElementById('errorSignal').textContent = message;
+        }
+        
+        // Initialize
+        window.addEventListener('load', function() {
+            // Check status every 2 seconds until ready
+            const statusInterval = setInterval(() => {
+                checkStatus().then(ready => {
+                    if (ready) {
+                        clearInterval(statusInterval);
+                        getSignal(); // Get initial signal
+                    }
+                });
+            }, 2000);
+            
+            // Update history periodically
+            setInterval(updateHistory, 5000);
+        });
+    </script>
+</body>
+</html>
